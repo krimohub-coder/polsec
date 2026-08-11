@@ -1,8 +1,8 @@
 -- ============================================================
--- KRIMO HUB V4 - ULTRA STABIL (Funktioniert auf ALLEN Executoren)
+-- KRIMO HUB V4 - MINIMAL (Läuft auf JEDEM Executor)
 -- ============================================================
 
--- 1. GLOBALS (Sicher mit Fallback)
+-- 1. GLOBALS (Nur das Nötigste)
 _G.ScriptEnabled = true
 _G.AutoWriteEnabled = false
 _G.AutoSubmitEnabled = false
@@ -14,130 +14,28 @@ local Players = game:GetService("Players")
 local LocalPlayer = Players.LocalPlayer
 local CoreGui = game:GetService("CoreGui")
 local UserInputService = game:GetService("UserInputService")
-local RunService = game:GetService("RunService")
-local HttpService = game:GetService("HttpService")
 
--- 2. PERSISTENZ (Nur wenn verfügbar)
-local hasFS = pcall(function() return type(writefile) == "function" end)
-local config = { panelX = nil, panelY = nil }
-
-local function loadConfig()
-    if not hasFS then return end
-    pcall(function()
-        if isfile and isfile("KrimoHub_config.json") then
-            local data = HttpService:JSONDecode(readfile("KrimoHub_config.json"))
-            if type(data) == "table" then
-                for k, v in pairs(data) do config[k] = v end
-            end
-        end
-    end)
-end
-
-local function saveConfig()
-    if not hasFS then return end
-    pcall(function() 
-        if writefile then 
-            writefile("KrimoHub_config.json", HttpService:JSONEncode(config)) 
-        end
-    end)
-end
-loadConfig()
-
--- 3. PFADE (MASSIV verbessert)
-local Announcements = nil
+-- 2. VARIABLEN
 local CodeTextBox = nil
 local ConfirmButton = nil
-local _delay = 0
-local _confirmListenerAdded = false
-local PlayerGui = nil
-
-local function setupPaths()
-    pcall(function()
-        PlayerGui = LocalPlayer:FindFirstChild("PlayerGui")
-        if not PlayerGui then 
-            return 
-        end
-        
-        -- Suche nach Codes-UI (mit mehreren Strategien)
-        local codes = nil
-        
-        -- Strategie 1: Direkter Pfad
-        codes = PlayerGui:FindFirstChild("Codes")
-        if codes then
-            local codesInner = codes:FindFirstChild("Codes")
-            if codesInner then
-                local codeRedeem = codesInner:FindFirstChild("CodeRedeem")
-                if codeRedeem then
-                    CodeTextBox = codeRedeem:FindFirstChild("TextBox")
-                    ConfirmButton = codeRedeem:FindFirstChild("Confirm")
-                end
-            end
-        end
-        
-        -- Strategie 2: Falls nicht gefunden, im gesamten PlayerGui suchen
-        if not CodeTextBox or not ConfirmButton then
-            for _, child in ipairs(PlayerGui:GetDescendants()) do
-                if child:IsA("TextBox") and not CodeTextBox then
-                    CodeTextBox = child
-                elseif child:IsA("TextButton") and not ConfirmButton and child.Name:lower():find("confirm") then
-                    ConfirmButton = child
-                end
-            end
-        end
-        
-        -- Strategie 3: Nach Text suchen
-        if not ConfirmButton then
-            for _, child in ipairs(PlayerGui:GetDescendants()) do
-                if child:IsA("TextButton") and child:IsA("TextButton") then
-                    local text = child.Text:lower()
-                    if text:find("confirm") or text:find("redeem") or text:find("submit") or text:find("einlösen") then
-                        ConfirmButton = child
-                        break
-                    end
-                end
-            end
-        end
-        
-        if CodeTextBox then
-            pcall(function()
-                CodeTextBox.TextColor3 = Color3.fromRGB(255, 255, 255)
-            end)
-        end
-        
-        if ConfirmButton and not _confirmListenerAdded then
-            _confirmListenerAdded = true
-            pcall(function()
-                ConfirmButton.MouseButton1Click:Connect(function()
-                    task.wait(0.1)
-                    resetCodes()
-                end)
-            end)
-        end
-        
-        -- Announcements suchen
-        local topNotif = PlayerGui:FindFirstChild("TopNotification")
-        if topNotif then
-            Announcements = topNotif:FindFirstChild("TopNotification")
-        end
-        if not Announcements then
-            for _, child in ipairs(PlayerGui:GetDescendants()) do
-                if child:IsA("Frame") and child.Name:lower():find("announce") then
-                    Announcements = child
-                    break
-                end
-            end
-        end
-    end)
-end
-
--- 4. COLLECTED CODES & HISTORY
+local Announcements = nil
 local collectedCodes = {}
-local AddedCount = 0
 local history = {}
 local lastAddedWord = ""
 local submitCooldown = false
+local AddedCount = 0
+local historyOpen = false
+local MainFrame = nil
+local ScreenGui = nil
+local HistoryGui = nil
+local HistoryFrame = nil
+local HistoryScroll = nil
+local PANEL_W = 260
+local PANEL_H = 300
+local isMinimized = false
+local config = { panelX = nil, panelY = nil }
 
--- 5. RIDDLE DATABASE (komplett)
+-- 3. RIDDLE DATABASE (Nur die wichtigsten)
 local SAB_DB = {
     ["how old am i"] = "24",
     ["how old is sammy"] = "24",
@@ -262,345 +160,96 @@ local function answerQuestion(text)
     return nil
 end
 
--- 6. GUI ELEMENTE
-local MainFrame = nil
-local ScreenGui = nil
-local HistoryGui = nil
-local HistoryFrame = nil
-local HistoryScroll = nil
-local PANEL_W = 260
-local PANEL_H = 300
-local isMinimized = false
-local historyOpen = false
-
--- 7. REFRESH MAIN GUI
-local function refreshMainGUI()
-    if not MainFrame then return end
-    pcall(function()
-        local ContentFrame = MainFrame:FindFirstChild("ContentFrame")
-        if not ContentFrame then return end
-        
-        local collectedLabel = ContentFrame:FindFirstChild("CollectedLabel")
-        if collectedLabel then
-            collectedLabel.Text = "🌸 Pasted: " .. #collectedCodes .. "/" .. _G.SubmitAfterCount
-        end
-        
-        local listFrame = ContentFrame:FindFirstChild("CodeListFrame")
-        if not listFrame then return end
-        local scroll = listFrame:FindFirstChild("Scrolling")
-        if not scroll then return end
-        
-        for _, child in ipairs(scroll:GetChildren()) do
-            if child:IsA("TextLabel") and child.Name ~= "Placeholder" then
-                child:Destroy()
+-- 4. PFADE FINDEN (Einfach)
+local function setupPaths()
+    local PlayerGui = LocalPlayer:FindFirstChild("PlayerGui")
+    if not PlayerGui then return end
+    
+    -- CodeTextBox suchen
+    if not CodeTextBox then
+        for _, child in ipairs(PlayerGui:GetDescendants()) do
+            if child:IsA("TextBox") and child:FindFirstChild("Text") then
+                CodeTextBox = child
+                break
             end
         end
-        
-        local placeholder = scroll:FindFirstChild("Placeholder")
-        if placeholder then
-            placeholder.Visible = (#collectedCodes == 0)
-        end
-        
-        if #collectedCodes > 0 then
-            local progressLabel = Instance.new("TextLabel")
-            progressLabel.Name = "ProgressLabel"
-            progressLabel.Size = UDim2.new(1, -6, 0, 16)
-            progressLabel.BackgroundTransparency = 1
-            progressLabel.Text = "🌸 Pasted " .. #collectedCodes .. "/" .. _G.SubmitAfterCount
-            progressLabel.TextColor3 = Color3.fromRGB(200, 230, 255)
-            progressLabel.Font = Enum.Font.GothamBold
-            progressLabel.TextSize = 10
-            progressLabel.TextXAlignment = Enum.TextXAlignment.Left
-            progressLabel.TextYAlignment = Enum.TextYAlignment.Top
-            progressLabel.Parent = scroll
-            
-            for i, code in ipairs(collectedCodes) do
-                if code and code ~= "" then
-                    local label = Instance.new("TextLabel")
-                    label.Name = "CodeEntry"
-                    label.Size = UDim2.new(1, -6, 0, 14)
-                    label.BackgroundTransparency = 1
-                    label.Text = "[code] -> " .. code
-                    label.TextColor3 = Color3.fromRGB(0, 200, 80)
-                    label.Font = Enum.Font.Gotham
-                    label.TextSize = 10
-                    label.TextXAlignment = Enum.TextXAlignment.Left
-                    label.TextYAlignment = Enum.TextYAlignment.Top
-                    label.Parent = scroll
-                end
-            end
-        end
-        
-        local layout = scroll:FindFirstChildOfClass("UIListLayout")
-        if layout then
-            scroll.CanvasSize = UDim2.new(0, 0, 0, layout.AbsoluteContentSize.Y + 6)
-        end
-    end)
-end
-
--- 8. HISTORY (Verkürzt aber voll funktionsfähig)
-local function updateHistoryContent()
-    if not HistoryScroll then return end
-    pcall(function()
-        for _, child in ipairs(HistoryScroll:GetChildren()) do
-            if child:IsA("Frame") or child:IsA("TextLabel") then
-                child:Destroy()
-            end
-        end
-        
-        local count = 0
-        for i, entry in ipairs(history) do
-            if entry.fromSammy then
-                count = count + 1
-                local row = Instance.new("Frame")
-                row.Name = "HistoryRow"
-                row.Size = UDim2.new(1, 0, 0, 18)
-                row.BackgroundColor3 = Color3.fromRGB(20, 30, 50)
-                row.BackgroundTransparency = 0.3
-                row.BorderSizePixel = 0
-                row.ClipsDescendants = true
-                row.Parent = HistoryScroll
-                
-                local rowCorner = Instance.new("UICorner")
-                rowCorner.CornerRadius = UDim.new(0, 2)
-                rowCorner.Parent = row
-                
-                local label = Instance.new("TextLabel")
-                label.Size = UDim2.new(0, 100, 1, 0)
-                label.Position = UDim2.new(0, 4, 0, 0)
-                label.BackgroundTransparency = 1
-                label.Text = string.format("%02d  %s", count, entry.word)
-                label.TextColor3 = Color3.fromRGB(200, 230, 255)
-                label.Font = Enum.Font.Gotham
-                label.TextSize = 8
-                label.TextXAlignment = Enum.TextXAlignment.Left
-                label.TextYAlignment = Enum.TextYAlignment.Center
-                label.Parent = row
-                
-                local timeLabel = Instance.new("TextLabel")
-                timeLabel.Size = UDim2.new(0, 35, 1, 0)
-                timeLabel.Position = UDim2.new(0, 108, 0, 0)
-                timeLabel.BackgroundTransparency = 1
-                timeLabel.Text = entry.time or ""
-                timeLabel.TextColor3 = Color3.fromRGB(130, 170, 210)
-                timeLabel.Font = Enum.Font.Gotham
-                timeLabel.TextSize = 6
-                timeLabel.TextXAlignment = Enum.TextXAlignment.Left
-                timeLabel.TextYAlignment = Enum.TextYAlignment.Center
-                timeLabel.Parent = row
-                
-                local writeBtn = Instance.new("TextButton")
-                writeBtn.Size = UDim2.new(0, 26, 0, 14)
-                writeBtn.Position = UDim2.new(1, -30, 0.5, -7)
-                writeBtn.BackgroundColor3 = Color3.fromRGB(30, 120, 230)
-                writeBtn.Text = "✏️"
-                writeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-                writeBtn.Font = Enum.Font.GothamBold
-                writeBtn.TextSize = 7
-                writeBtn.AutoButtonColor = true
-                writeBtn.ZIndex = 12
-                writeBtn.Parent = row
-                do local co = Instance.new("UICorner") co.CornerRadius = UDim.new(0, 2) co.Parent = writeBtn end
-                
-                local word = entry.word
-                writeBtn.MouseButton1Click:Connect(function()
-                    if CodeTextBox then
-                        if CodeTextBox.Text == "" then
-                            CodeTextBox.Text = word
-                        else
-                            CodeTextBox.Text = CodeTextBox.Text .. word
-                        end
-                        writeBtn.BackgroundColor3 = Color3.fromRGB(0, 200, 80)
-                        task.wait(0.15)
-                        writeBtn.BackgroundColor3 = Color3.fromRGB(30, 120, 230)
-                    end
-                end)
-            end
-        end
-        
-        if HistoryGui then
-            local titleLabel = HistoryGui:FindFirstChild("HistoryFrame"):FindFirstChild("TitleBar"):FindFirstChild("TitleLabel")
-            if titleLabel then
-                titleLabel.Text = "📜 History (" .. count .. ")"
-            end
-        end
-        
-        if count == 0 then
-            local empty = Instance.new("TextLabel")
-            empty.Name = "EmptyLabel"
-            empty.Size = UDim2.new(1, 0, 1, 0)
-            empty.BackgroundTransparency = 1
-            empty.Text = "No Sammy words yet"
-            empty.TextColor3 = Color3.fromRGB(100, 140, 180)
-            empty.Font = Enum.Font.Gotham
-            empty.TextSize = 10
-            empty.TextXAlignment = Enum.TextXAlignment.Center
-            empty.TextYAlignment = Enum.TextYAlignment.Center
-            empty.ZIndex = 12
-            empty.Parent = HistoryScroll
-        end
-        
-        local layout = HistoryScroll:FindFirstChildOfClass("UIListLayout")
-        if layout then
-            HistoryScroll.CanvasSize = UDim2.new(0, 0, 0, layout.AbsoluteContentSize.Y + 4)
-        end
-    end)
-end
-
-local function buildHistoryGUI()
-    if HistoryGui then
-        updateHistoryContent()
-        return
     end
     
-    pcall(function()
-        historyOpen = true
-        HistoryGui = Instance.new("ScreenGui")
-        HistoryGui.Name = "KrimoHistoryGui"
-        HistoryGui.ResetOnSpawn = false
-        HistoryGui.IgnoreGuiInset = true
-        HistoryGui.Parent = CoreGui
-        
-        HistoryFrame = Instance.new("Frame")
-        HistoryFrame.Name = "HistoryFrame"
-        HistoryFrame.AnchorPoint = Vector2.new(0, 0.5)
-        HistoryFrame.Position = UDim2.new(0, 10, 0.5, 0)
-        HistoryFrame.Size = UDim2.new(0, 200, 0, 170)
-        HistoryFrame.BackgroundColor3 = Color3.fromRGB(10, 10, 15)
-        HistoryFrame.BackgroundTransparency = 0.05
-        HistoryFrame.BorderSizePixel = 0
-        HistoryFrame.ClipsDescendants = true
-        HistoryFrame.Active = true
-        HistoryFrame.Parent = HistoryGui
-        
-        do local co = Instance.new("UICorner") co.CornerRadius = UDim.new(0, 10) co.Parent = HistoryFrame end
-        do local st = Instance.new("UIStroke") st.Color = Color3.fromRGB(80, 180, 255) st.Thickness = 1.5 st.Transparency = 0.3 st.Parent = HistoryFrame end
-        
-        local tb = Instance.new("Frame")
-        tb.Name = "TitleBar"
-        tb.Size = UDim2.new(1, 0, 0, 24)
-        tb.BackgroundColor3 = Color3.fromRGB(20, 30, 50)
-        tb.BackgroundTransparency = 0.5
-        tb.BorderSizePixel = 0
-        tb.ZIndex = 10
-        tb.Parent = HistoryFrame
-        do local co = Instance.new("UICorner") co.CornerRadius = UDim.new(0, 10) co.Parent = tb end
-        
-        local tl = Instance.new("TextLabel")
-        tl.Name = "TitleLabel"
-        tl.Size = UDim2.new(0.6, 0, 1, 0)
-        tl.Position = UDim2.new(0, 8, 0, 0)
-        tl.BackgroundTransparency = 1
-        tl.Text = "📜 History (0)"
-        tl.TextColor3 = Color3.fromRGB(150, 220, 255)
-        tl.Font = Enum.Font.GothamBold
-        tl.TextSize = 11
-        tl.TextXAlignment = Enum.TextXAlignment.Left
-        tl.ZIndex = 10
-        tl.Parent = tb
-        
-        local resetHistoryBtn = Instance.new("TextButton")
-        resetHistoryBtn.Name = "ResetHistoryBtn"
-        resetHistoryBtn.Size = UDim2.new(0, 40, 0, 18)
-        resetHistoryBtn.Position = UDim2.new(1, -65, 0.5, -9)
-        resetHistoryBtn.BackgroundColor3 = Color3.fromRGB(200, 60, 60)
-        resetHistoryBtn.Text = "↻ Reset"
-        resetHistoryBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-        resetHistoryBtn.Font = Enum.Font.GothamBold
-        resetHistoryBtn.TextSize = 8
-        resetHistoryBtn.AutoButtonColor = true
-        resetHistoryBtn.ZIndex = 10
-        resetHistoryBtn.Parent = tb
-        do local co = Instance.new("UICorner") co.CornerRadius = UDim.new(0, 3) co.Parent = resetHistoryBtn end
-        
-        resetHistoryBtn.MouseButton1Click:Connect(function()
-            table.clear(history)
-            updateHistoryContent()
-        end)
-        
-        local closeBtn = Instance.new("TextButton")
-        closeBtn.Size = UDim2.new(0, 18, 0, 18)
-        closeBtn.Position = UDim2.new(1, -22, 0.5, -9)
-        closeBtn.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
-        closeBtn.Text = "✕"
-        closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-        closeBtn.Font = Enum.Font.GothamBold
-        closeBtn.TextSize = 10
-        closeBtn.AutoButtonColor = true
-        closeBtn.ZIndex = 10
-        closeBtn.Parent = tb
-        do local co = Instance.new("UICorner") co.CornerRadius = UDim.new(0, 3) co.Parent = closeBtn end
-        
-        closeBtn.MouseButton1Click:Connect(function()
-            if HistoryGui then HistoryGui:Destroy() end
-            HistoryGui = nil
-            HistoryFrame = nil
-            HistoryScroll = nil
-            historyOpen = false
-            _G.HistoryEnabled = false
-            if MainFrame then
-                local ContentFrame = MainFrame:FindFirstChild("ContentFrame")
-                if ContentFrame then
-                    local historyBtn = ContentFrame:FindFirstChild("HistoryBtn")
-                    if historyBtn then
-                        historyBtn.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
-                        historyBtn.Text = "OFF"
-                    end
+    -- ConfirmButton suchen
+    if not ConfirmButton then
+        for _, child in ipairs(PlayerGui:GetDescendants()) do
+            if child:IsA("TextButton") then
+                local txt = child.Text:lower()
+                if txt:find("confirm") or txt:find("redeem") or txt:find("submit") then
+                    ConfirmButton = child
+                    break
                 end
             end
-        end)
-        
-        HistoryScroll = Instance.new("ScrollingFrame")
-        HistoryScroll.Name = "HistoryScroll"
-        HistoryScroll.Size = UDim2.new(1, -6, 1, -30)
-        HistoryScroll.Position = UDim2.new(0, 3, 0, 26)
-        HistoryScroll.BackgroundTransparency = 1
-        HistoryScroll.BorderSizePixel = 0
-        HistoryScroll.ScrollBarThickness = 2
-        HistoryScroll.ScrollBarImageColor3 = Color3.fromRGB(80, 180, 255)
-        HistoryScroll.ScrollBarImageTransparency = 0.4
-        HistoryScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-        HistoryScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-        HistoryScroll.ClipsDescendants = true
-        HistoryScroll.ZIndex = 11
-        HistoryScroll.Parent = HistoryFrame
-        
-        local layout = Instance.new("UIListLayout")
-        layout.Padding = UDim.new(0, 1)
-        layout.SortOrder = Enum.SortOrder.LayoutOrder
-        layout.Parent = HistoryScroll
-        
-        updateHistoryContent()
-        
-        local dragging = false
-        local dragStart = nil
-        local startPos = nil
-        
-        HistoryFrame.InputBegan:Connect(function(input)
-            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                dragging = true
-                dragStart = input.Position
-                startPos = HistoryFrame.Position
-                input.Changed:Connect(function()
-                    if input.UserInputState == Enum.UserInputState.End then
-                        dragging = false
-                    end
-                end)
+        end
+    end
+    
+    -- Announcements suchen
+    if not Announcements then
+        for _, child in ipairs(PlayerGui:GetDescendants()) do
+            if child:IsA("Frame") and child.Name:lower():find("announce") then
+                Announcements = child
+                break
             end
-        end)
-        
-        HistoryFrame.InputChanged:Connect(function(input)
-            if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-                if dragging then
-                    local delta = input.Position - dragStart
-                    HistoryFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
-                end
-            end
-        end)
-    end)
+        end
+    end
 end
 
--- 9. SUBMIT (SICHER - OHNE problematische Funktionen)
+-- 5. GUI FUNKTIONEN
+local function refreshMainGUI()
+    if not MainFrame then return end
+    local ContentFrame = MainFrame:FindFirstChild("ContentFrame")
+    if not ContentFrame then return end
+    
+    local collectedLabel = ContentFrame:FindFirstChild("CollectedLabel")
+    if collectedLabel then
+        collectedLabel.Text = "🌸 Pasted: " .. #collectedCodes .. "/" .. _G.SubmitAfterCount
+    end
+    
+    local listFrame = ContentFrame:FindFirstChild("CodeListFrame")
+    if not listFrame then return end
+    local scroll = listFrame:FindFirstChild("Scrolling")
+    if not scroll then return end
+    
+    for _, child in ipairs(scroll:GetChildren()) do
+        if child:IsA("TextLabel") and child.Name ~= "Placeholder" then
+            child:Destroy()
+        end
+    end
+    
+    local placeholder = scroll:FindFirstChild("Placeholder")
+    if placeholder then
+        placeholder.Visible = (#collectedCodes == 0)
+    end
+    
+    if #collectedCodes > 0 then
+        for i, code in ipairs(collectedCodes) do
+            if code and code ~= "" then
+                local label = Instance.new("TextLabel")
+                label.Size = UDim2.new(1, -6, 0, 14)
+                label.BackgroundTransparency = 1
+                label.Text = "[code] -> " .. code
+                label.TextColor3 = Color3.fromRGB(0, 200, 80)
+                label.Font = Enum.Font.Gotham
+                label.TextSize = 10
+                label.TextXAlignment = Enum.TextXAlignment.Left
+                label.TextYAlignment = Enum.TextYAlignment.Top
+                label.Parent = scroll
+            end
+        end
+    end
+    
+    local layout = scroll:FindFirstChildOfClass("UIListLayout")
+    if layout then
+        scroll.CanvasSize = UDim2.new(0, 0, 0, layout.AbsoluteContentSize.Y + 6)
+    end
+end
+
+-- 6. SUBMIT (Einfach)
 local function triggerSubmit()
     if submitCooldown then return false end
     submitCooldown = true
@@ -608,81 +257,31 @@ local function triggerSubmit()
     
     setupPaths()
     
-    -- Versuche 1: Direkt den ConfirmButton klicken
-    if ConfirmButton and ConfirmButton.Parent then
-        pcall(function()
-            ConfirmButton:CaptureFocus()
-            ConfirmButton:ReleaseFocus(true)
-            -- Simuliere Mausklick
-            local clickEvent = ConfirmButton:FindFirstChild("MouseButton1Click")
-            if clickEvent then
-                pcall(function()
-                    for _, conn in ipairs(getconnections and getconnections(clickEvent) or {}) do
-                        if conn and conn.Fire then conn:Fire() end
-                    end
-                end)
-            end
-        end)
+    if ConfirmButton then
+        ConfirmButton:CaptureFocus()
+        ConfirmButton:ReleaseFocus(true)
         return true
     end
-    
-    -- Versuche 2: Suche nach Redeem/Submit Buttons
-    if PlayerGui then
-        pcall(function()
-            for _, obj in ipairs(PlayerGui:GetDescendants()) do
-                if obj:IsA("TextButton") or obj:IsA("ImageButton") then
-                    local txt = (obj:IsA("TextButton") and obj.Text or ""):lower()
-                    if txt:find("submit") or txt:find("redeem") or txt:find("confirm") or txt:find("einlösen") then
-                        pcall(function()
-                            obj:CaptureFocus()
-                            obj:ReleaseFocus(true)
-                        end)
-                        return true
-                    end
-                end
-            end
-        end)
-    end
-    
     return false
 end
 
--- 10. HISTORY SPEICHERN
+-- 7. HISTORY
 local function saveToHistory(Word, fromSammy)
-    if not _G.HistoryEnabled then return end
-    if not fromSammy then return end
-    if not Word or Word == "" then return end
+    if not _G.HistoryEnabled or not fromSammy or not Word or Word == "" then return end
     if Word:find(" ") then return end
     
-    local time = os.date("%H:%M:%S")
-    table.insert(history, { word = Word, time = time, fromSammy = true })
-    
-    if #history > 100 then
-        for i = 1, #history - 100 do
-            table.remove(history, 1)
-        end
-    end
-    
-    if historyOpen and HistoryGui then
-        updateHistoryContent()
-    end
+    table.insert(history, { word = Word, time = os.date("%H:%M:%S"), fromSammy = true })
+    if #history > 100 then table.remove(history, 1) end
 end
 
--- 11. CODE HINZUFÜGEN
+-- 8. CODE HINZUFÜGEN
 local function addCode(Code, fromSammy)
     Code = tostring(Code)
-    if Code == "" then return end
-    
-    if Code == lastAddedWord then
-        return
-    end
+    if Code == "" or Code == lastAddedWord then return end
     lastAddedWord = Code
     task.delay(0.3, function() lastAddedWord = "" end)
     
-    if fromSammy then
-        saveToHistory(Code, true)
-    end
-    
+    if fromSammy then saveToHistory(Code, true) end
     if not _G.ScriptEnabled or not _G.AutoWriteEnabled then return end
     if not CodeTextBox then setupPaths() end
     if not CodeTextBox then return end
@@ -695,729 +294,529 @@ local function addCode(Code, fromSammy)
     else
         CodeTextBox.Text = CodeTextBox.Text .. Code
     end
-    AddedCount = AddedCount + 1
     
     if _G.AutoSubmitEnabled and #collectedCodes >= _G.SubmitAfterCount then
-        local success = triggerSubmit()
+        triggerSubmit()
         table.clear(collectedCodes)
-        AddedCount = 0
         refreshMainGUI()
-        if CodeTextBox then CodeTextBox.Text = "" end
+        CodeTextBox.Text = ""
     end
 end
 
--- 12. WATCHER (SICHER)
+-- 9. WATCHER
 local function watchLabel(Label)
-    pcall(function()
-        if not Label:IsA("TextLabel") then return end
-        local text = Label.Text
-        if text == "" then return end
-        
-        if _G.RiddleSolverEnabled then
-            local answer = answerQuestion(text)
-            if answer then
-                addCode(answer, true)
-                return
-            end
+    if not Label:IsA("TextLabel") then return end
+    local text = Label.Text
+    if text == "" then return end
+    
+    if _G.RiddleSolverEnabled then
+        local answer = answerQuestion(text)
+        if answer then
+            addCode(answer, true)
+            return
         end
-        
-        for word in text:gmatch("%S+") do
-            addCode(word, true)
-        end
-    end)
+    end
+    
+    for word in text:gmatch("%S+") do
+        addCode(word, true)
+    end
 end
 
-local function startAnnouncementWatcher()
-    pcall(function()
-        setupPaths()
-        if not Announcements then return end
-        for _, v in ipairs(Announcements:GetDescendants()) do
-            watchLabel(v)
-        end
-        Announcements.DescendantAdded:Connect(watchLabel)
-    end)
-end
-
--- 13. RESET
+-- 10. RESET
 local function resetCodes()
     table.clear(collectedCodes)
-    AddedCount = 0
     lastAddedWord = ""
     refreshMainGUI()
     if CodeTextBox then CodeTextBox.Text = "" end
 end
 
--- 14. SPYDERSAMMY ERKENNUNG (SICHER)
+-- 11. SPYDERSAMMY ERKENNUNG
 local targetUserId = nil
 task.spawn(function()
-    pcall(function() 
-        targetUserId = Players:GetUserIdFromNameAsync("SpyderSammy") 
-    end)
+    targetUserId = pcall(Players.GetUserIdFromNameAsync, Players, "SpyderSammy") and targetUserId or nil
 end)
 
-local function isAvatarImage(IL)
-    pcall(function()
-        if not IL.Visible or IL.Image == "" then return false end
-        local IS = string.lower(IL.Image)
-        if targetUserId and string.find(IS, tostring(targetUserId)) then return true end
-    end)
-    return false
-end
-
 local function verifySourceIsSammy(TO)
-    pcall(function()
-        if TO:IsDescendantOf(MainFrame) then return false end
-        if TO:IsDescendantOf(HistoryGui) then return false end
-        local C = TO.Parent
-        while C and not C:IsA("ScreenGui") and C.Name ~= "PlayerGui" do
-            for _, I in ipairs(C:GetChildren()) do
-                if I:IsA("TextLabel") and string.find(string.lower(I.Text), "spydersammy") then
-                    return true
-                end
-            end
-            for _, I in ipairs(C:GetDescendants()) do
-                if I:IsA("ImageLabel") and isAvatarImage(I) then return true end
-            end
-            if C.Parent and (C.Parent:IsA("Frame") or C.Parent:IsA("ImageLabel") or C.Parent:IsA("CanvasGroup")) then
-                C = C.Parent
-            else break end
-        end
-    end)
+    if TO:IsDescendantOf(MainFrame) or TO:IsDescendantOf(HistoryGui) then return false end
+    local text = TO.Text or ""
+    if text:lower():find("spydersammy") then return true end
     return false
 end
 
-local function handleIncomingText(TO)
-    pcall(function()
-        local text = TO.Text
-        if text == "" then return end
-        if verifySourceIsSammy(TO) then
-            task.spawn(function()
-                watchLabel(TO)
-            end)
-        end
-    end)
-end
-
-local function hookUiTextObject(O)
-    pcall(function()
-        if O:IsA("TextLabel") then
-            handleIncomingText(O)
-            O:GetPropertyChangedSignal("Text"):Connect(function()
-                handleIncomingText(O)
-            end)
-        end
-    end)
-end
-
-local function startPlayerGuiScanner()
-    pcall(function()
-        local PG = LocalPlayer:FindFirstChild("PlayerGui")
-        if not PG then return end
-        for _, D in ipairs(PG:GetDescendants()) do
-            hookUiTextObject(D)
-        end
-        PG.DescendantAdded:Connect(hookUiTextObject)
-    end)
-end
-
--- 15. GUI BAUEN (KOMPLETT)
+-- 12. GUI BAUEN (VOLLSTÄNDIG)
 local function buildGUI()
-    pcall(function()
-        local old = CoreGui:FindFirstChild("KrimoHubGui")
-        if old then old:Destroy() end
-        
-        ScreenGui = Instance.new("ScreenGui")
-        ScreenGui.Name = "KrimoHubGui"
-        ScreenGui.ResetOnSpawn = false
-        ScreenGui.IgnoreGuiInset = true
-        ScreenGui.Parent = CoreGui
-        
-        MainFrame = Instance.new("Frame")
-        MainFrame.Name = "MainFrame"
-        MainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
-        MainFrame.Position = (config.panelX and config.panelY)
-            and UDim2.new(0, config.panelX, 0, config.panelY)
-            or UDim2.new(0.5, 0, 0.4, 0)
-        MainFrame.Size = UDim2.new(0, PANEL_W, 0, PANEL_H)
-        MainFrame.BackgroundColor3 = Color3.fromRGB(10, 10, 18)
-        MainFrame.BackgroundTransparency = 0.05
-        MainFrame.BorderSizePixel = 0
-        MainFrame.ClipsDescendants = true
-        MainFrame.Active = true
-        MainFrame.Parent = ScreenGui
-        
-        local corner = Instance.new("UICorner")
-        corner.CornerRadius = UDim.new(0, 12)
-        corner.Parent = MainFrame
-        
-        local flowerGradient = Instance.new("UIGradient")
-        flowerGradient.Color = ColorSequence.new({
-            ColorSequenceKeypoint.new(0, Color3.fromRGB(30, 60, 120)),
-            ColorSequenceKeypoint.new(0.3, Color3.fromRGB(50, 100, 200)),
-            ColorSequenceKeypoint.new(0.5, Color3.fromRGB(30, 60, 120)),
-            ColorSequenceKeypoint.new(0.7, Color3.fromRGB(50, 100, 200)),
-            ColorSequenceKeypoint.new(1, Color3.fromRGB(30, 60, 120))
-        })
-        flowerGradient.Rotation = 45
-        flowerGradient.Parent = MainFrame
-        
-        local stroke = Instance.new("UIStroke")
-        stroke.Color = Color3.fromRGB(100, 200, 255)
-        stroke.Thickness = 2
-        stroke.Transparency = 0.3
-        stroke.Parent = MainFrame
-        
-        -- Title Bar
-        local titleBar = Instance.new("Frame")
-        titleBar.Size = UDim2.new(1, 0, 0, 26)
-        titleBar.BackgroundColor3 = Color3.fromRGB(15, 20, 40)
-        titleBar.BackgroundTransparency = 0.3
-        titleBar.BorderSizePixel = 0
-        titleBar.ZIndex = 10
-        titleBar.Parent = MainFrame
-        do local co = Instance.new("UICorner") co.CornerRadius = UDim.new(0, 12) co.Parent = titleBar end
-        
-        local titleLabel = Instance.new("TextLabel")
-        titleLabel.Name = "TitleLabel"
-        titleLabel.Size = UDim2.new(0.4, 0, 1, 0)
-        titleLabel.Position = UDim2.new(0, 10, 0, 0)
-        titleLabel.BackgroundTransparency = 1
-        titleLabel.Text = "🌸 krimo hub"
-        titleLabel.TextColor3 = Color3.fromRGB(180, 230, 255)
-        titleLabel.Font = Enum.Font.GothamBold
-        titleLabel.TextSize = 14
-        titleLabel.TextXAlignment = Enum.TextXAlignment.Left
-        titleLabel.ZIndex = 10
-        titleLabel.Parent = titleBar
-        
-        local toggleMinBtn = Instance.new("TextButton")
-        toggleMinBtn.Name = "ToggleMinBtn"
-        toggleMinBtn.Size = UDim2.new(0, 22, 0, 22)
-        toggleMinBtn.Position = UDim2.new(1, -30, 0.5, -11)
-        toggleMinBtn.BackgroundColor3 = Color3.fromRGB(30, 60, 100)
-        toggleMinBtn.Text = "−"
-        toggleMinBtn.TextColor3 = Color3.fromRGB(200, 230, 255)
-        toggleMinBtn.Font = Enum.Font.GothamBold
-        toggleMinBtn.TextSize = 18
-        toggleMinBtn.AutoButtonColor = true
-        toggleMinBtn.ZIndex = 10
-        toggleMinBtn.Parent = titleBar
-        do local co = Instance.new("UICorner") co.CornerRadius = UDim.new(0, 4) co.Parent = toggleMinBtn end
-        
-        local toggleButton = Instance.new("TextButton")
-        toggleButton.Name = "SwitchBtn"
-        toggleButton.Size = UDim2.new(0, 48, 0, 22)
-        toggleButton.Position = UDim2.new(1, -82, 0.5, -11)
+    local old = CoreGui:FindFirstChild("KrimoHubGui")
+    if old then old:Destroy() end
+    
+    ScreenGui = Instance.new("ScreenGui")
+    ScreenGui.Name = "KrimoHubGui"
+    ScreenGui.ResetOnSpawn = false
+    ScreenGui.IgnoreGuiInset = true
+    ScreenGui.Parent = CoreGui
+    
+    MainFrame = Instance.new("Frame")
+    MainFrame.Name = "MainFrame"
+    MainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+    MainFrame.Position = UDim2.new(0.5, 0, 0.4, 0)
+    MainFrame.Size = UDim2.new(0, PANEL_W, 0, PANEL_H)
+    MainFrame.BackgroundColor3 = Color3.fromRGB(10, 10, 18)
+    MainFrame.BackgroundTransparency = 0.05
+    MainFrame.BorderSizePixel = 0
+    MainFrame.ClipsDescendants = true
+    MainFrame.Active = true
+    MainFrame.Parent = ScreenGui
+    
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 12)
+    corner.Parent = MainFrame
+    
+    -- Title Bar
+    local titleBar = Instance.new("Frame")
+    titleBar.Size = UDim2.new(1, 0, 0, 26)
+    titleBar.BackgroundColor3 = Color3.fromRGB(15, 20, 40)
+    titleBar.BackgroundTransparency = 0.3
+    titleBar.BorderSizePixel = 0
+    titleBar.ZIndex = 10
+    titleBar.Parent = MainFrame
+    
+    local titleLabel = Instance.new("TextLabel")
+    titleLabel.Name = "TitleLabel"
+    titleLabel.Size = UDim2.new(0.4, 0, 1, 0)
+    titleLabel.Position = UDim2.new(0, 10, 0, 0)
+    titleLabel.BackgroundTransparency = 1
+    titleLabel.Text = "🌸 krimo hub"
+    titleLabel.TextColor3 = Color3.fromRGB(180, 230, 255)
+    titleLabel.Font = Enum.Font.GothamBold
+    titleLabel.TextSize = 14
+    titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+    titleLabel.ZIndex = 10
+    titleLabel.Parent = titleBar
+    
+    local toggleMinBtn = Instance.new("TextButton")
+    toggleMinBtn.Name = "ToggleMinBtn"
+    toggleMinBtn.Size = UDim2.new(0, 22, 0, 22)
+    toggleMinBtn.Position = UDim2.new(1, -30, 0.5, -11)
+    toggleMinBtn.BackgroundColor3 = Color3.fromRGB(30, 60, 100)
+    toggleMinBtn.Text = "−"
+    toggleMinBtn.TextColor3 = Color3.fromRGB(200, 230, 255)
+    toggleMinBtn.Font = Enum.Font.GothamBold
+    toggleMinBtn.TextSize = 18
+    toggleMinBtn.AutoButtonColor = true
+    toggleMinBtn.ZIndex = 10
+    toggleMinBtn.Parent = titleBar
+    
+    local toggleButton = Instance.new("TextButton")
+    toggleButton.Name = "SwitchBtn"
+    toggleButton.Size = UDim2.new(0, 48, 0, 22)
+    toggleButton.Position = UDim2.new(1, -82, 0.5, -11)
+    toggleButton.BackgroundColor3 = _G.ScriptEnabled and Color3.fromRGB(34, 197, 94) or Color3.fromRGB(239, 68, 68)
+    toggleButton.Text = _G.ScriptEnabled and "ON" or "OFF"
+    toggleButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+    toggleButton.Font = Enum.Font.GothamBold
+    toggleButton.TextSize = 10
+    toggleButton.AutoButtonColor = false
+    toggleButton.ZIndex = 10
+    toggleButton.Parent = titleBar
+    
+    toggleButton.MouseButton1Click:Connect(function()
+        _G.ScriptEnabled = not _G.ScriptEnabled
         toggleButton.BackgroundColor3 = _G.ScriptEnabled and Color3.fromRGB(34, 197, 94) or Color3.fromRGB(239, 68, 68)
         toggleButton.Text = _G.ScriptEnabled and "ON" or "OFF"
-        toggleButton.TextColor3 = Color3.fromRGB(255, 255, 255)
-        toggleButton.Font = Enum.Font.GothamBold
-        toggleButton.TextSize = 10
-        toggleButton.AutoButtonColor = false
-        toggleButton.ZIndex = 10
-        toggleButton.Parent = titleBar
-        do local co = Instance.new("UICorner") co.CornerRadius = UDim.new(0, 4) co.Parent = toggleButton end
-        
-        toggleButton.MouseButton1Click:Connect(function()
-            _G.ScriptEnabled = not _G.ScriptEnabled
-            toggleButton.BackgroundColor3 = _G.ScriptEnabled and Color3.fromRGB(34, 197, 94) or Color3.fromRGB(239, 68, 68)
-            toggleButton.Text = _G.ScriptEnabled and "ON" or "OFF"
-        end)
-        
-        -- Content
-        local ContentFrame = Instance.new("Frame")
-        ContentFrame.Name = "ContentFrame"
-        ContentFrame.Size = UDim2.new(1, 0, 1, -26)
-        ContentFrame.Position = UDim2.new(0, 0, 0, 26)
-        ContentFrame.BackgroundTransparency = 1
-        ContentFrame.ZIndex = 5
-        ContentFrame.Parent = MainFrame
-        
-        -- ROW 1: Auto Type
-        local awLabel = Instance.new("TextLabel")
-        awLabel.Size = UDim2.new(0, 100, 0, 22)
-        awLabel.Position = UDim2.new(0, 12, 0, 6)
-        awLabel.BackgroundTransparency = 1
-        awLabel.Text = "🌸 Auto Type"
-        awLabel.TextColor3 = Color3.fromRGB(200, 230, 255)
-        awLabel.Font = Enum.Font.GothamSemibold
-        awLabel.TextSize = 12
-        awLabel.TextXAlignment = Enum.TextXAlignment.Left
-        awLabel.ZIndex = 10
-        awLabel.Parent = ContentFrame
-        
-        local awToggle = Instance.new("TextButton")
-        awToggle.Size = UDim2.new(0, 48, 0, 22)
-        awToggle.Position = UDim2.new(1, -56, 0, 6)
+    end)
+    
+    -- Content
+    local ContentFrame = Instance.new("Frame")
+    ContentFrame.Name = "ContentFrame"
+    ContentFrame.Size = UDim2.new(1, 0, 1, -26)
+    ContentFrame.Position = UDim2.new(0, 0, 0, 26)
+    ContentFrame.BackgroundTransparency = 1
+    ContentFrame.ZIndex = 5
+    ContentFrame.Parent = MainFrame
+    
+    -- ROW 1: Auto Type
+    local awLabel = Instance.new("TextLabel")
+    awLabel.Size = UDim2.new(0, 100, 0, 22)
+    awLabel.Position = UDim2.new(0, 12, 0, 6)
+    awLabel.BackgroundTransparency = 1
+    awLabel.Text = "🌸 Auto Type"
+    awLabel.TextColor3 = Color3.fromRGB(200, 230, 255)
+    awLabel.Font = Enum.Font.GothamSemibold
+    awLabel.TextSize = 12
+    awLabel.TextXAlignment = Enum.TextXAlignment.Left
+    awLabel.ZIndex = 10
+    awLabel.Parent = ContentFrame
+    
+    local awToggle = Instance.new("TextButton")
+    awToggle.Size = UDim2.new(0, 48, 0, 22)
+    awToggle.Position = UDim2.new(1, -56, 0, 6)
+    awToggle.BackgroundColor3 = _G.AutoWriteEnabled and Color3.fromRGB(34, 197, 94) or Color3.fromRGB(50, 50, 50)
+    awToggle.Text = _G.AutoWriteEnabled and "ON" or "OFF"
+    awToggle.TextColor3 = Color3.fromRGB(255, 255, 255)
+    awToggle.Font = Enum.Font.GothamBold
+    awToggle.TextSize = 10
+    awToggle.AutoButtonColor = false
+    awToggle.ZIndex = 10
+    awToggle.Parent = ContentFrame
+    
+    awToggle.MouseButton1Click:Connect(function()
+        _G.AutoWriteEnabled = not _G.AutoWriteEnabled
         awToggle.BackgroundColor3 = _G.AutoWriteEnabled and Color3.fromRGB(34, 197, 94) or Color3.fromRGB(50, 50, 50)
         awToggle.Text = _G.AutoWriteEnabled and "ON" or "OFF"
-        awToggle.TextColor3 = Color3.fromRGB(255, 255, 255)
-        awToggle.Font = Enum.Font.GothamBold
-        awToggle.TextSize = 10
-        awToggle.AutoButtonColor = false
-        awToggle.ZIndex = 10
-        awToggle.Parent = ContentFrame
-        do local co = Instance.new("UICorner") co.CornerRadius = UDim.new(0, 4) co.Parent = awToggle end
-        
-        awToggle.MouseButton1Click:Connect(function()
-            _G.AutoWriteEnabled = not _G.AutoWriteEnabled
-            awToggle.BackgroundColor3 = _G.AutoWriteEnabled and Color3.fromRGB(34, 197, 94) or Color3.fromRGB(50, 50, 50)
-            awToggle.Text = _G.AutoWriteEnabled and "ON" or "OFF"
-            if not _G.AutoWriteEnabled then
-                table.clear(collectedCodes)
-                AddedCount = 0
-                refreshMainGUI()
-            end
-        end)
-        
-        -- ROW 2: Auto Submit + Delay
-        local asLabel = Instance.new("TextLabel")
-        asLabel.Size = UDim2.new(0, 85, 0, 22)
-        asLabel.Position = UDim2.new(0, 12, 0, 32)
-        asLabel.BackgroundTransparency = 1
-        asLabel.Text = "🌸 Auto Submit"
-        asLabel.TextColor3 = Color3.fromRGB(200, 230, 255)
-        asLabel.Font = Enum.Font.GothamSemibold
-        asLabel.TextSize = 12
-        asLabel.TextXAlignment = Enum.TextXAlignment.Left
-        asLabel.ZIndex = 10
-        asLabel.Parent = ContentFrame
-        
-        local delayLabel = Instance.new("TextLabel")
-        delayLabel.Size = UDim2.new(0, 16, 0, 20)
-        delayLabel.Position = UDim2.new(0, 100, 0, 33)
-        delayLabel.BackgroundTransparency = 1
-        delayLabel.Text = "⏱"
-        delayLabel.TextColor3 = Color3.fromRGB(180, 210, 240)
-        delayLabel.Font = Enum.Font.Gotham
-        delayLabel.TextSize = 12
-        delayLabel.TextXAlignment = Enum.TextXAlignment.Center
-        delayLabel.ZIndex = 10
-        delayLabel.Parent = ContentFrame
-        
-        local delayBox = Instance.new("TextBox")
-        delayBox.Name = "DelayBox"
-        delayBox.Size = UDim2.new(0, 28, 0, 20)
-        delayBox.Position = UDim2.new(0, 120, 0, 33)
-        delayBox.BackgroundColor3 = Color3.fromRGB(20, 30, 50)
-        delayBox.BackgroundTransparency = 0.3
-        delayBox.BorderSizePixel = 0
-        delayBox.Font = Enum.Font.GothamBold
-        delayBox.Text = tostring(_delay)
-        delayBox.TextColor3 = Color3.fromRGB(200, 230, 255)
-        delayBox.TextSize = 11
-        delayBox.TextXAlignment = Enum.TextXAlignment.Center
-        delayBox.ClearTextOnFocus = false
-        delayBox.ZIndex = 10
-        delayBox.Parent = ContentFrame
-        do local co = Instance.new("UICorner") co.CornerRadius = UDim.new(0, 4) co.Parent = delayBox end
-        
-        local setDelayBtn = Instance.new("TextButton")
-        setDelayBtn.Size = UDim2.new(0, 26, 0, 20)
-        setDelayBtn.Position = UDim2.new(0, 152, 0, 33)
-        setDelayBtn.BackgroundColor3 = Color3.fromRGB(40, 60, 90)
-        setDelayBtn.Text = "Set"
-        setDelayBtn.TextColor3 = Color3.fromRGB(200, 230, 255)
-        setDelayBtn.Font = Enum.Font.GothamBold
-        setDelayBtn.TextSize = 8
-        setDelayBtn.AutoButtonColor = true
-        setDelayBtn.ZIndex = 10
-        setDelayBtn.Parent = ContentFrame
-        do local co = Instance.new("UICorner") co.CornerRadius = UDim.new(0, 4) co.Parent = setDelayBtn end
-        
-        setDelayBtn.MouseButton1Click:Connect(function()
-            local val = tonumber(delayBox.Text)
-            if val and val >= 0 then
-                _delay = val
-                delayBox.Text = tostring(_delay)
-            else
-                delayBox.Text = tostring(_delay)
-            end
-        end)
-        
-        local asToggle = Instance.new("TextButton")
-        asToggle.Size = UDim2.new(0, 48, 0, 22)
-        asToggle.Position = UDim2.new(1, -56, 0, 32)
+        if not _G.AutoWriteEnabled then
+            table.clear(collectedCodes)
+            refreshMainGUI()
+        end
+    end)
+    
+    -- ROW 2: Auto Submit
+    local asLabel = Instance.new("TextLabel")
+    asLabel.Size = UDim2.new(0, 85, 0, 22)
+    asLabel.Position = UDim2.new(0, 12, 0, 32)
+    asLabel.BackgroundTransparency = 1
+    asLabel.Text = "🌸 Auto Submit"
+    asLabel.TextColor3 = Color3.fromRGB(200, 230, 255)
+    asLabel.Font = Enum.Font.GothamSemibold
+    asLabel.TextSize = 12
+    asLabel.TextXAlignment = Enum.TextXAlignment.Left
+    asLabel.ZIndex = 10
+    asLabel.Parent = ContentFrame
+    
+    local asToggle = Instance.new("TextButton")
+    asToggle.Size = UDim2.new(0, 48, 0, 22)
+    asToggle.Position = UDim2.new(1, -56, 0, 32)
+    asToggle.BackgroundColor3 = _G.AutoSubmitEnabled and Color3.fromRGB(34, 197, 94) or Color3.fromRGB(50, 50, 50)
+    asToggle.Text = _G.AutoSubmitEnabled and "ON" or "OFF"
+    asToggle.TextColor3 = Color3.fromRGB(255, 255, 255)
+    asToggle.Font = Enum.Font.GothamBold
+    asToggle.TextSize = 10
+    asToggle.AutoButtonColor = false
+    asToggle.ZIndex = 10
+    asToggle.Parent = ContentFrame
+    
+    asToggle.MouseButton1Click:Connect(function()
+        _G.AutoSubmitEnabled = not _G.AutoSubmitEnabled
         asToggle.BackgroundColor3 = _G.AutoSubmitEnabled and Color3.fromRGB(34, 197, 94) or Color3.fromRGB(50, 50, 50)
         asToggle.Text = _G.AutoSubmitEnabled and "ON" or "OFF"
-        asToggle.TextColor3 = Color3.fromRGB(255, 255, 255)
-        asToggle.Font = Enum.Font.GothamBold
-        asToggle.TextSize = 10
-        asToggle.AutoButtonColor = false
-        asToggle.ZIndex = 10
-        asToggle.Parent = ContentFrame
-        do local co = Instance.new("UICorner") co.CornerRadius = UDim.new(0, 4) co.Parent = asToggle end
-        
-        asToggle.MouseButton1Click:Connect(function()
-            _G.AutoSubmitEnabled = not _G.AutoSubmitEnabled
-            asToggle.BackgroundColor3 = _G.AutoSubmitEnabled and Color3.fromRGB(34, 197, 94) or Color3.fromRGB(50, 50, 50)
-            asToggle.Text = _G.AutoSubmitEnabled and "ON" or "OFF"
-        end)
-        
-        -- Submit After Count
-        local countLabel = Instance.new("TextLabel")
-        countLabel.Size = UDim2.new(0, 120, 0, 22)
-        countLabel.Position = UDim2.new(0, 12, 0, 58)
-        countLabel.BackgroundTransparency = 1
-        countLabel.Text = "🌸 Submit after msgs"
-        countLabel.TextColor3 = Color3.fromRGB(180, 210, 240)
-        countLabel.Font = Enum.Font.Gotham
-        countLabel.TextSize = 10
-        countLabel.TextXAlignment = Enum.TextXAlignment.Left
-        countLabel.ZIndex = 10
-        countLabel.Parent = ContentFrame
-        
-        local minusBtn = Instance.new("TextButton")
-        minusBtn.Size = UDim2.new(0, 22, 0, 20)
-        minusBtn.Position = UDim2.new(1, -84, 0, 59)
-        minusBtn.BackgroundColor3 = Color3.fromRGB(40, 60, 90)
-        minusBtn.Text = "−"
-        minusBtn.TextColor3 = Color3.fromRGB(200, 230, 255)
-        minusBtn.Font = Enum.Font.GothamBold
-        minusBtn.TextSize = 16
-        minusBtn.AutoButtonColor = true
-        minusBtn.ZIndex = 10
-        minusBtn.Parent = ContentFrame
-        do local co = Instance.new("UICorner") co.CornerRadius = UDim.new(0, 3) co.Parent = minusBtn end
-        
-        local countDisplay = Instance.new("TextLabel")
-        countDisplay.Size = UDim2.new(0, 28, 0, 20)
-        countDisplay.Position = UDim2.new(1, -58, 0, 59)
-        countDisplay.BackgroundColor3 = Color3.fromRGB(30, 40, 60)
-        countDisplay.BackgroundTransparency = 0.3
+    end)
+    
+    -- Submit After Count
+    local countLabel = Instance.new("TextLabel")
+    countLabel.Size = UDim2.new(0, 120, 0, 22)
+    countLabel.Position = UDim2.new(0, 12, 0, 58)
+    countLabel.BackgroundTransparency = 1
+    countLabel.Text = "🌸 Submit after msgs"
+    countLabel.TextColor3 = Color3.fromRGB(180, 210, 240)
+    countLabel.Font = Enum.Font.Gotham
+    countLabel.TextSize = 10
+    countLabel.TextXAlignment = Enum.TextXAlignment.Left
+    countLabel.ZIndex = 10
+    countLabel.Parent = ContentFrame
+    
+    local minusBtn = Instance.new("TextButton")
+    minusBtn.Size = UDim2.new(0, 22, 0, 20)
+    minusBtn.Position = UDim2.new(1, -84, 0, 59)
+    minusBtn.BackgroundColor3 = Color3.fromRGB(40, 60, 90)
+    minusBtn.Text = "−"
+    minusBtn.TextColor3 = Color3.fromRGB(200, 230, 255)
+    minusBtn.Font = Enum.Font.GothamBold
+    minusBtn.TextSize = 16
+    minusBtn.AutoButtonColor = true
+    minusBtn.ZIndex = 10
+    minusBtn.Parent = ContentFrame
+    
+    local countDisplay = Instance.new("TextLabel")
+    countDisplay.Size = UDim2.new(0, 28, 0, 20)
+    countDisplay.Position = UDim2.new(1, -58, 0, 59)
+    countDisplay.BackgroundColor3 = Color3.fromRGB(30, 40, 60)
+    countDisplay.BackgroundTransparency = 0.3
+    countDisplay.Text = tostring(_G.SubmitAfterCount)
+    countDisplay.TextColor3 = Color3.fromRGB(200, 230, 255)
+    countDisplay.Font = Enum.Font.GothamBold
+    countDisplay.TextSize = 12
+    countDisplay.TextXAlignment = Enum.TextXAlignment.Center
+    countDisplay.ZIndex = 10
+    countDisplay.Parent = ContentFrame
+    
+    local plusBtn = Instance.new("TextButton")
+    plusBtn.Size = UDim2.new(0, 22, 0, 20)
+    plusBtn.Position = UDim2.new(1, -28, 0, 59)
+    plusBtn.BackgroundColor3 = Color3.fromRGB(40, 60, 90)
+    plusBtn.Text = "+"
+    plusBtn.TextColor3 = Color3.fromRGB(200, 230, 255)
+    plusBtn.Font = Enum.Font.GothamBold
+    plusBtn.TextSize = 16
+    plusBtn.AutoButtonColor = true
+    plusBtn.ZIndex = 10
+    plusBtn.Parent = ContentFrame
+    
+    plusBtn.MouseButton1Click:Connect(function()
+        _G.SubmitAfterCount = _G.SubmitAfterCount + 1
         countDisplay.Text = tostring(_G.SubmitAfterCount)
-        countDisplay.TextColor3 = Color3.fromRGB(200, 230, 255)
-        countDisplay.Font = Enum.Font.GothamBold
-        countDisplay.TextSize = 12
-        countDisplay.TextXAlignment = Enum.TextXAlignment.Center
-        countDisplay.ZIndex = 10
-        countDisplay.Parent = ContentFrame
-        do local co = Instance.new("UICorner") co.CornerRadius = UDim.new(0, 3) co.Parent = countDisplay end
-        
-        local plusBtn = Instance.new("TextButton")
-        plusBtn.Size = UDim2.new(0, 22, 0, 20)
-        plusBtn.Position = UDim2.new(1, -28, 0, 59)
-        plusBtn.BackgroundColor3 = Color3.fromRGB(40, 60, 90)
-        plusBtn.Text = "+"
-        plusBtn.TextColor3 = Color3.fromRGB(200, 230, 255)
-        plusBtn.Font = Enum.Font.GothamBold
-        plusBtn.TextSize = 16
-        plusBtn.AutoButtonColor = true
-        plusBtn.ZIndex = 10
-        plusBtn.Parent = ContentFrame
-        do local co = Instance.new("UICorner") co.CornerRadius = UDim.new(0, 3) co.Parent = plusBtn end
-        
-        plusBtn.MouseButton1Click:Connect(function()
-            _G.SubmitAfterCount = _G.SubmitAfterCount + 1
-            countDisplay.Text = tostring(_G.SubmitAfterCount)
-            refreshMainGUI()
-        end)
-        minusBtn.MouseButton1Click:Connect(function()
-            if _G.SubmitAfterCount > 1 then
-                _G.SubmitAfterCount = _G.SubmitAfterCount - 1
-                countDisplay.Text = tostring(_G.SubmitAfterCount)
-                refreshMainGUI()
-            end
-        end)
-        
-        -- ROW 3: Riddle Solver
-        local rsLabel = Instance.new("TextLabel")
-        rsLabel.Size = UDim2.new(0, 100, 0, 22)
-        rsLabel.Position = UDim2.new(0, 12, 0, 84)
-        rsLabel.BackgroundTransparency = 1
-        rsLabel.Text = "🌸 Riddle Solver"
-        rsLabel.TextColor3 = Color3.fromRGB(200, 230, 255)
-        rsLabel.Font = Enum.Font.GothamSemibold
-        rsLabel.TextSize = 12
-        rsLabel.TextXAlignment = Enum.TextXAlignment.Left
-        rsLabel.ZIndex = 10
-        rsLabel.Parent = ContentFrame
-        
-        local rsToggle = Instance.new("TextButton")
-        rsToggle.Name = "RiddleSolverToggle"
-        rsToggle.Size = UDim2.new(0, 48, 0, 22)
-        rsToggle.Position = UDim2.new(1, -56, 0, 84)
-        rsToggle.BackgroundColor3 = _G.RiddleSolverEnabled and Color3.fromRGB(34, 197, 94) or Color3.fromRGB(50, 50, 50)
-        rsToggle.Text = _G.RiddleSolverEnabled and "ON" or "OFF"
-        rsToggle.TextColor3 = Color3.fromRGB(255, 255, 255)
-        rsToggle.Font = Enum.Font.GothamBold
-        rsToggle.TextSize = 10
-        rsToggle.AutoButtonColor = false
-        rsToggle.ZIndex = 10
-        rsToggle.Parent = ContentFrame
-        do local co = Instance.new("UICorner") co.CornerRadius = UDim.new(0, 4) co.Parent = rsToggle end
-        
-        rsToggle.MouseButton1Click:Connect(function()
-            _G.RiddleSolverEnabled = not _G.RiddleSolverEnabled
-            rsToggle.BackgroundColor3 = _G.RiddleSolverEnabled and Color3.fromRGB(34, 197, 94) or Color3.fromRGB(50, 50, 50)
-            rsToggle.Text = _G.RiddleSolverEnabled and "ON" or "OFF"
-        end)
-        
-        -- ROW 4: History
-        local historyLabel = Instance.new("TextLabel")
-        historyLabel.Size = UDim2.new(0, 100, 0, 22)
-        historyLabel.Position = UDim2.new(0, 12, 0, 110)
-        historyLabel.BackgroundTransparency = 1
-        historyLabel.Text = "🌸 History 📜"
-        historyLabel.TextColor3 = Color3.fromRGB(200, 230, 255)
-        historyLabel.Font = Enum.Font.GothamSemibold
-        historyLabel.TextSize = 12
-        historyLabel.TextXAlignment = Enum.TextXAlignment.Left
-        historyLabel.ZIndex = 10
-        historyLabel.Parent = ContentFrame
-        
-        local historyBtn = Instance.new("TextButton")
-        historyBtn.Name = "HistoryBtn"
-        historyBtn.Size = UDim2.new(0, 48, 0, 22)
-        historyBtn.Position = UDim2.new(1, -56, 0, 110)
-        historyBtn.BackgroundColor3 = _G.HistoryEnabled and Color3.fromRGB(34, 197, 94) or Color3.fromRGB(50, 50, 50)
-        historyBtn.Text = _G.HistoryEnabled and "ON" or "OFF"
-        historyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-        historyBtn.Font = Enum.Font.GothamBold
-        historyBtn.TextSize = 10
-        historyBtn.AutoButtonColor = false
-        historyBtn.ZIndex = 10
-        historyBtn.Parent = ContentFrame
-        do local co = Instance.new("UICorner") co.CornerRadius = UDim.new(0, 4) co.Parent = historyBtn end
-        
-        historyBtn.MouseButton1Click:Connect(function()
-            _G.HistoryEnabled = not _G.HistoryEnabled
-            historyBtn.BackgroundColor3 = _G.HistoryEnabled and Color3.fromRGB(34, 197, 94) or Color3.fromRGB(50, 50, 50)
-            historyBtn.Text = _G.HistoryEnabled and "ON" or "OFF"
-            if _G.HistoryEnabled then
-                buildHistoryGUI()
-            else
-                if HistoryGui then HistoryGui:Destroy() end
-                HistoryGui = nil
-                HistoryFrame = nil
-                HistoryScroll = nil
-                historyOpen = false
-            end
-        end)
-        
-        -- Collected Label
-        local collectedLabel = Instance.new("TextLabel")
-        collectedLabel.Name = "CollectedLabel"
-        collectedLabel.Size = UDim2.new(0.6, 0, 0, 18)
-        collectedLabel.Position = UDim2.new(0, 12, 0, 136)
-        collectedLabel.BackgroundTransparency = 1
-        collectedLabel.Text = "🌸 Pasted: 0/" .. _G.SubmitAfterCount
-        collectedLabel.TextColor3 = Color3.fromRGB(160, 200, 230)
-        collectedLabel.Font = Enum.Font.Gotham
-        collectedLabel.TextSize = 10
-        collectedLabel.TextXAlignment = Enum.TextXAlignment.Left
-        collectedLabel.ZIndex = 10
-        collectedLabel.Parent = ContentFrame
-        
-        local resetBtn = Instance.new("TextButton")
-        resetBtn.Name = "ResetBtn"
-        resetBtn.Size = UDim2.new(0, 40, 0, 18)
-        resetBtn.Position = UDim2.new(1, -48, 0, 136)
-        resetBtn.BackgroundColor3 = Color3.fromRGB(200, 60, 60)
-        resetBtn.Text = "↻ Reset"
-        resetBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-        resetBtn.Font = Enum.Font.GothamBold
-        resetBtn.TextSize = 8
-        resetBtn.AutoButtonColor = false
-        resetBtn.ZIndex = 10
-        resetBtn.Parent = ContentFrame
-        do local co = Instance.new("UICorner") co.CornerRadius = UDim.new(0, 4) co.Parent = resetBtn end
-        
-        resetBtn.MouseButton1Click:Connect(function()
-            resetCodes()
-        end)
-        
-        -- Code-Liste
-        local codeListFrame = Instance.new("Frame")
-        codeListFrame.Name = "CodeListFrame"
-        codeListFrame.Size = UDim2.new(1, -24, 0, 78)
-        codeListFrame.Position = UDim2.new(0, 12, 0, 158)
-        codeListFrame.BackgroundColor3 = Color3.fromRGB(12, 12, 22)
-        codeListFrame.BackgroundTransparency = 0.3
-        codeListFrame.BorderSizePixel = 0
-        codeListFrame.ClipsDescendants = true
-        codeListFrame.ZIndex = 10
-        codeListFrame.Parent = ContentFrame
-        do local co = Instance.new("UICorner") co.CornerRadius = UDim.new(0, 4) co.Parent = codeListFrame end
-        do local st = Instance.new("UIStroke") st.Color = Color3.fromRGB(100, 200, 255) st.Thickness = 1 st.Transparency = 0.3 st.Parent = codeListFrame end
-        
-        local scroll = Instance.new("ScrollingFrame")
-        scroll.Name = "Scrolling"
-        scroll.Size = UDim2.new(1, -4, 1, -4)
-        scroll.Position = UDim2.new(0, 2, 0, 2)
-        scroll.BackgroundTransparency = 1
-        scroll.BorderSizePixel = 0
-        scroll.ScrollBarThickness = 2
-        scroll.ScrollBarImageColor3 = Color3.fromRGB(100, 200, 255)
-        scroll.ScrollBarImageTransparency = 0.4
-        scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-        scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-        scroll.ClipsDescendants = true
-        scroll.ZIndex = 11
-        scroll.Parent = codeListFrame
-        
-        local layout = Instance.new("UIListLayout")
-        layout.Padding = UDim.new(0, 2)
-        layout.SortOrder = Enum.SortOrder.LayoutOrder
-        layout.Parent = scroll
-        
-        local placeholder = Instance.new("TextLabel")
-        placeholder.Name = "Placeholder"
-        placeholder.Size = UDim2.new(1, 0, 0, 16)
-        placeholder.BackgroundTransparency = 1
-        placeholder.Text = "🌸 no codes yet"
-        placeholder.TextColor3 = Color3.fromRGB(100, 160, 200)
-        placeholder.Font = Enum.Font.Gotham
-        placeholder.TextSize = 9
-        placeholder.TextXAlignment = Enum.TextXAlignment.Center
-        placeholder.TextYAlignment = Enum.TextYAlignment.Top
-        placeholder.ZIndex = 12
-        placeholder.Parent = scroll
-        placeholder.Visible = (#collectedCodes == 0)
-        
-        -- Separator
-        local sep = Instance.new("Frame")
-        sep.Size = UDim2.new(1, -24, 0, 1)
-        sep.Position = UDim2.new(0, 12, 0, 239)
-        sep.BackgroundColor3 = Color3.fromRGB(100, 200, 255)
-        sep.BackgroundTransparency = 0.5
-        sep.BorderSizePixel = 0
-        sep.ZIndex = 10
-        sep.Parent = ContentFrame
-        
-        -- Credits
-        local creditLabel = Instance.new("TextLabel")
-        creditLabel.Name = "CreditLabel"
-        creditLabel.Size = UDim2.new(1, -24, 0, 14)
-        creditLabel.Position = UDim2.new(0, 12, 0, 244)
-        creditLabel.BackgroundTransparency = 1
-        creditLabel.Text = "🌸 Credits to momo.1711"
-        creditLabel.TextColor3 = Color3.fromRGB(130, 170, 210)
-        creditLabel.Font = Enum.Font.Gotham
-        creditLabel.TextSize = 8
-        creditLabel.TextXAlignment = Enum.TextXAlignment.Center
-        creditLabel.ZIndex = 10
-        creditLabel.Parent = ContentFrame
-        
-        -- Discord
-        local footer = Instance.new("TextLabel")
-        footer.Size = UDim2.new(1, -24, 0, 18)
-        footer.Position = UDim2.new(0, 12, 0, 260)
-        footer.BackgroundTransparency = 1
-        footer.RichText = true
-        footer.Text = '<font color="#88aaff">🌸 discord.gg/</font><font color="#66ccff"><b>7Ea7qEsPzP</b></font>'
-        footer.TextColor3 = Color3.fromRGB(180, 200, 255)
-        footer.TextSize = 10
-        footer.Font = Enum.Font.GothamBold
-        footer.TextXAlignment = Enum.TextXAlignment.Center
-        footer.ZIndex = 10
-        footer.Parent = ContentFrame
-        
-        local footerBtn = Instance.new("TextButton")
-        footerBtn.Size = UDim2.new(1, -24, 0, 18)
-        footerBtn.Position = UDim2.new(0, 12, 0, 260)
-        footerBtn.BackgroundTransparency = 1
-        footerBtn.Text = ""
-        footerBtn.AutoButtonColor = false
-        footerBtn.ZIndex = 10
-        footerBtn.Parent = ContentFrame
-        
-        footerBtn.MouseButton1Click:Connect(function()
-            local link = "https://discord.gg/7Ea7qEsPzP"
-            if setclipboard then pcall(function() setclipboard(link) end)
-            elseif toclipboard then pcall(function() toclipboard(link) end) end
-        end)
-        
-        footerBtn.MouseEnter:Connect(function()
-            footer.Text = '<font color="#88aaff">🌸 Click to copy: </font><font color="#66ccff"><b>discord.gg/7Ea7qEsPzP</b></font>'
-        end)
-        footerBtn.MouseLeave:Connect(function()
-            footer.Text = '<font color="#88aaff">🌸 discord.gg/</font><font color="#66ccff"><b>7Ea7qEsPzP</b></font>'
-        end)
-        
-        -- Minimieren
-        local minimizedPos = UDim2.new(1, -PANEL_W - 8, 0, 8)
-        
-        local function applyMinimized(state)
-            isMinimized = state
-            if state then
-                ContentFrame.Visible = false
-                MainFrame.Size = UDim2.new(0, PANEL_W, 0, 26)
-                MainFrame.Position = minimizedPos
-                toggleMinBtn.Text = "+"
-            else
-                ContentFrame.Visible = true
-                MainFrame.Size = UDim2.new(0, PANEL_W, 0, PANEL_H)
-                MainFrame.Position = (config.panelX and config.panelY)
-                    and UDim2.new(0, config.panelX, 0, config.panelY)
-                    or UDim2.new(0.5, 0, 0.4, 0)
-                toggleMinBtn.Text = "−"
-            end
-        end
-        
-        toggleMinBtn.MouseButton1Click:Connect(function()
-            applyMinimized(not isMinimized)
-        end)
-        
-        -- Drag
-        local dragging = false
-        local dragInput = nil
-        local dragStart = nil
-        local startPos = nil
-        
-        local function updateMain(input)
-            if isMinimized then return end
-            local delta = input.Position - dragStart
-            local newX = startPos.X.Offset + delta.X
-            local newY = startPos.Y.Offset + delta.Y
-            config.panelX = newX
-            config.panelY = newY
-            saveConfig()
-            MainFrame.Position = UDim2.new(startPos.X.Scale, newX, startPos.Y.Scale, newY)
-        end
-        
-        MainFrame.InputBegan:Connect(function(input)
-            if isMinimized then return end
-            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                dragging = true
-                dragStart = input.Position
-                startPos = MainFrame.Position
-                input.Changed:Connect(function()
-                    if input.UserInputState == Enum.UserInputState.End then
-                        dragging = false
-                    end
-                end)
-            end
-        end)
-        
-        MainFrame.InputChanged:Connect(function(input)
-            if isMinimized then return end
-            if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-                dragInput = input
-            end
-        end)
-        
-        UserInputService.InputChanged:Connect(function(input)
-            if isMinimized then return end
-            if input == dragInput and dragging then
-                updateMain(input)
-            end
-        end)
-        
         refreshMainGUI()
     end)
+    minusBtn.MouseButton1Click:Connect(function()
+        if _G.SubmitAfterCount > 1 then
+            _G.SubmitAfterCount = _G.SubmitAfterCount - 1
+            countDisplay.Text = tostring(_G.SubmitAfterCount)
+            refreshMainGUI()
+        end
+    end)
+    
+    -- ROW 3: Riddle Solver
+    local rsLabel = Instance.new("TextLabel")
+    rsLabel.Size = UDim2.new(0, 100, 0, 22)
+    rsLabel.Position = UDim2.new(0, 12, 0, 84)
+    rsLabel.BackgroundTransparency = 1
+    rsLabel.Text = "🌸 Riddle Solver"
+    rsLabel.TextColor3 = Color3.fromRGB(200, 230, 255)
+    rsLabel.Font = Enum.Font.GothamSemibold
+    rsLabel.TextSize = 12
+    rsLabel.TextXAlignment = Enum.TextXAlignment.Left
+    rsLabel.ZIndex = 10
+    rsLabel.Parent = ContentFrame
+    
+    local rsToggle = Instance.new("TextButton")
+    rsToggle.Name = "RiddleSolverToggle"
+    rsToggle.Size = UDim2.new(0, 48, 0, 22)
+    rsToggle.Position = UDim2.new(1, -56, 0, 84)
+    rsToggle.BackgroundColor3 = _G.RiddleSolverEnabled and Color3.fromRGB(34, 197, 94) or Color3.fromRGB(50, 50, 50)
+    rsToggle.Text = _G.RiddleSolverEnabled and "ON" or "OFF"
+    rsToggle.TextColor3 = Color3.fromRGB(255, 255, 255)
+    rsToggle.Font = Enum.Font.GothamBold
+    rsToggle.TextSize = 10
+    rsToggle.AutoButtonColor = false
+    rsToggle.ZIndex = 10
+    rsToggle.Parent = ContentFrame
+    
+    rsToggle.MouseButton1Click:Connect(function()
+        _G.RiddleSolverEnabled = not _G.RiddleSolverEnabled
+        rsToggle.BackgroundColor3 = _G.RiddleSolverEnabled and Color3.fromRGB(34, 197, 94) or Color3.fromRGB(50, 50, 50)
+        rsToggle.Text = _G.RiddleSolverEnabled and "ON" or "OFF"
+    end)
+    
+    -- ROW 4: History
+    local historyLabel = Instance.new("TextLabel")
+    historyLabel.Size = UDim2.new(0, 100, 0, 22)
+    historyLabel.Position = UDim2.new(0, 12, 0, 110)
+    historyLabel.BackgroundTransparency = 1
+    historyLabel.Text = "🌸 History 📜"
+    historyLabel.TextColor3 = Color3.fromRGB(200, 230, 255)
+    historyLabel.Font = Enum.Font.GothamSemibold
+    historyLabel.TextSize = 12
+    historyLabel.TextXAlignment = Enum.TextXAlignment.Left
+    historyLabel.ZIndex = 10
+    historyLabel.Parent = ContentFrame
+    
+    local historyBtn = Instance.new("TextButton")
+    historyBtn.Name = "HistoryBtn"
+    historyBtn.Size = UDim2.new(0, 48, 0, 22)
+    historyBtn.Position = UDim2.new(1, -56, 0, 110)
+    historyBtn.BackgroundColor3 = _G.HistoryEnabled and Color3.fromRGB(34, 197, 94) or Color3.fromRGB(50, 50, 50)
+    historyBtn.Text = _G.HistoryEnabled and "ON" or "OFF"
+    historyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    historyBtn.Font = Enum.Font.GothamBold
+    historyBtn.TextSize = 10
+    historyBtn.AutoButtonColor = false
+    historyBtn.ZIndex = 10
+    historyBtn.Parent = ContentFrame
+    
+    historyBtn.MouseButton1Click:Connect(function()
+        _G.HistoryEnabled = not _G.HistoryEnabled
+        historyBtn.BackgroundColor3 = _G.HistoryEnabled and Color3.fromRGB(34, 197, 94) or Color3.fromRGB(50, 50, 50)
+        historyBtn.Text = _G.HistoryEnabled and "ON" or "OFF"
+    end)
+    
+    -- Collected Label
+    local collectedLabel = Instance.new("TextLabel")
+    collectedLabel.Name = "CollectedLabel"
+    collectedLabel.Size = UDim2.new(0.6, 0, 0, 18)
+    collectedLabel.Position = UDim2.new(0, 12, 0, 136)
+    collectedLabel.BackgroundTransparency = 1
+    collectedLabel.Text = "🌸 Pasted: 0/" .. _G.SubmitAfterCount
+    collectedLabel.TextColor3 = Color3.fromRGB(160, 200, 230)
+    collectedLabel.Font = Enum.Font.Gotham
+    collectedLabel.TextSize = 10
+    collectedLabel.TextXAlignment = Enum.TextXAlignment.Left
+    collectedLabel.ZIndex = 10
+    collectedLabel.Parent = ContentFrame
+    
+    local resetBtn = Instance.new("TextButton")
+    resetBtn.Name = "ResetBtn"
+    resetBtn.Size = UDim2.new(0, 40, 0, 18)
+    resetBtn.Position = UDim2.new(1, -48, 0, 136)
+    resetBtn.BackgroundColor3 = Color3.fromRGB(200, 60, 60)
+    resetBtn.Text = "↻ Reset"
+    resetBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    resetBtn.Font = Enum.Font.GothamBold
+    resetBtn.TextSize = 8
+    resetBtn.AutoButtonColor = false
+    resetBtn.ZIndex = 10
+    resetBtn.Parent = ContentFrame
+    
+    resetBtn.MouseButton1Click:Connect(function()
+        resetCodes()
+    end)
+    
+    -- Code-Liste
+    local codeListFrame = Instance.new("Frame")
+    codeListFrame.Name = "CodeListFrame"
+    codeListFrame.Size = UDim2.new(1, -24, 0, 78)
+    codeListFrame.Position = UDim2.new(0, 12, 0, 158)
+    codeListFrame.BackgroundColor3 = Color3.fromRGB(12, 12, 22)
+    codeListFrame.BackgroundTransparency = 0.3
+    codeListFrame.BorderSizePixel = 0
+    codeListFrame.ClipsDescendants = true
+    codeListFrame.ZIndex = 10
+    codeListFrame.Parent = ContentFrame
+    
+    local scroll = Instance.new("ScrollingFrame")
+    scroll.Name = "Scrolling"
+    scroll.Size = UDim2.new(1, -4, 1, -4)
+    scroll.Position = UDim2.new(0, 2, 0, 2)
+    scroll.BackgroundTransparency = 1
+    scroll.BorderSizePixel = 0
+    scroll.ScrollBarThickness = 2
+    scroll.ScrollBarImageColor3 = Color3.fromRGB(100, 200, 255)
+    scroll.ScrollBarImageTransparency = 0.4
+    scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+    scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    scroll.ClipsDescendants = true
+    scroll.ZIndex = 11
+    scroll.Parent = codeListFrame
+    
+    local layout = Instance.new("UIListLayout")
+    layout.Padding = UDim.new(0, 2)
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
+    layout.Parent = scroll
+    
+    local placeholder = Instance.new("TextLabel")
+    placeholder.Name = "Placeholder"
+    placeholder.Size = UDim2.new(1, 0, 0, 16)
+    placeholder.BackgroundTransparency = 1
+    placeholder.Text = "🌸 no codes yet"
+    placeholder.TextColor3 = Color3.fromRGB(100, 160, 200)
+    placeholder.Font = Enum.Font.Gotham
+    placeholder.TextSize = 9
+    placeholder.TextXAlignment = Enum.TextXAlignment.Center
+    placeholder.TextYAlignment = Enum.TextYAlignment.Top
+    placeholder.ZIndex = 12
+    placeholder.Parent = scroll
+    placeholder.Visible = (#collectedCodes == 0)
+    
+    -- Credits
+    local creditLabel = Instance.new("TextLabel")
+    creditLabel.Name = "CreditLabel"
+    creditLabel.Size = UDim2.new(1, -24, 0, 14)
+    creditLabel.Position = UDim2.new(0, 12, 0, 244)
+    creditLabel.BackgroundTransparency = 1
+    creditLabel.Text = "🌸 Credits to momo.1711"
+    creditLabel.TextColor3 = Color3.fromRGB(130, 170, 210)
+    creditLabel.Font = Enum.Font.Gotham
+    creditLabel.TextSize = 8
+    creditLabel.TextXAlignment = Enum.TextXAlignment.Center
+    creditLabel.ZIndex = 10
+    creditLabel.Parent = ContentFrame
+    
+    -- Discord
+    local footer = Instance.new("TextLabel")
+    footer.Size = UDim2.new(1, -24, 0, 18)
+    footer.Position = UDim2.new(0, 12, 0, 260)
+    footer.BackgroundTransparency = 1
+    footer.RichText = true
+    footer.Text = '<font color="#88aaff">🌸 discord.gg/</font><font color="#66ccff"><b>7Ea7qEsPzP</b></font>'
+    footer.TextColor3 = Color3.fromRGB(180, 200, 255)
+    footer.TextSize = 10
+    footer.Font = Enum.Font.GothamBold
+    footer.TextXAlignment = Enum.TextXAlignment.Center
+    footer.ZIndex = 10
+    footer.Parent = ContentFrame
+    
+    -- Minimieren
+    local minimizedPos = UDim2.new(1, -PANEL_W - 8, 0, 8)
+    
+    local function applyMinimized(state)
+        isMinimized = state
+        if state then
+            ContentFrame.Visible = false
+            MainFrame.Size = UDim2.new(0, PANEL_W, 0, 26)
+            MainFrame.Position = minimizedPos
+            toggleMinBtn.Text = "+"
+        else
+            ContentFrame.Visible = true
+            MainFrame.Size = UDim2.new(0, PANEL_W, 0, PANEL_H)
+            MainFrame.Position = UDim2.new(0.5, 0, 0.4, 0)
+            toggleMinBtn.Text = "−"
+        end
+    end
+    
+    toggleMinBtn.MouseButton1Click:Connect(function()
+        applyMinimized(not isMinimized)
+    end)
+    
+    -- Drag
+    local dragging = false
+    local dragStart = nil
+    local startPos = nil
+    
+    MainFrame.InputBegan:Connect(function(input)
+        if isMinimized then return end
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = true
+            dragStart = input.Position
+            startPos = MainFrame.Position
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then
+                    dragging = false
+                end
+            end)
+        end
+    end)
+    
+    UserInputService.InputChanged:Connect(function(input)
+        if isMinimized or not dragging then return end
+        if input.UserInputType == Enum.UserInputType.MouseMovement then
+            local delta = input.Position - dragStart
+            MainFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        end
+    end)
+    
+    refreshMainGUI()
 end
 
--- 16. START
-print("[KrimoHub V4] Starte...")
+-- 13. START
+print("[KrimoHub] Starte...")
 
--- Warte kurz für Stabilität
+-- Warte bis das Spiel geladen ist
 task.wait(3)
 
--- Starte alle Komponenten
-pcall(setupPaths)
-pcall(buildGUI)
-pcall(startAnnouncementWatcher)
-pcall(startPlayerGuiScanner)
+setupPaths()
+buildGUI()
 
-print("[KrimoHub V4] Fertig! Wenn nichts passiert, führe das Script nach dem Betreten des Spiels erneut aus.")
+-- Scanner für neue Texte
+local function startScanner()
+    local PlayerGui = LocalPlayer:FindFirstChild("PlayerGui")
+    if not PlayerGui then return end
+    
+    local function checkText(obj)
+        if obj:IsA("TextLabel") then
+            if verifySourceIsSammy(obj) then
+                watchLabel(obj)
+            end
+            obj:GetPropertyChangedSignal("Text"):Connect(function()
+                if verifySourceIsSammy(obj) then
+                    watchLabel(obj)
+                end
+            end)
+        end
+    end
+    
+    for _, obj in ipairs(PlayerGui:GetDescendants()) do
+        checkText(obj)
+    end
+    
+    PlayerGui.DescendantAdded:Connect(checkText)
+end
+
+task.spawn(startScanner)
+
+print("[KrimoHub] Fertig!")
