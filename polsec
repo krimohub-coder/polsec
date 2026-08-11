@@ -1,5 +1,5 @@
 -- ============================================================
--- KRIMO HUB V4 - ALLE FUNKTIONEN (Ohne getconnections/firesignal)
+-- KRIMO HUB V4 - GUI IMMER IN DER MITTE (Fix)
 -- ============================================================
 
 -- 1. GLOBALS
@@ -715,7 +715,6 @@ local function verifySourceIsSammy(TO)
     pcall(function()
         if TO:IsDescendantOf(MainFrame) then return false end
         if TO:IsDescendantOf(HistoryGui) then return false end
-        -- Prüfe ob "SpyderSammy" im Text oder in der Nähe steht
         local text = TO.Text or ""
         if text:lower():find("spydersammy") then return true end
         
@@ -764,9 +763,10 @@ local function startPlayerGuiScanner()
     end)
 end
 
--- 15. GUI BAUEN (Komplett)
+-- 15. GUI BAUEN (MIT MITTE-FIX)
 local function buildGUI()
     pcall(function()
+        -- Alte GUI löschen
         local old = CoreGui:FindFirstChild("KrimoHubGui")
         if old then old:Destroy() end
         
@@ -779,9 +779,10 @@ local function buildGUI()
         MainFrame = Instance.new("Frame")
         MainFrame.Name = "MainFrame"
         MainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
-        MainFrame.Position = (config.panelX and config.panelY)
-            and UDim2.new(0, config.panelX, 0, config.panelY)
-            or UDim2.new(0.5, 0, 0.4, 0)
+        
+        -- *** FIX: IMMER IN DER MITTE ***
+        MainFrame.Position = UDim2.new(0.5, 0, 0.4, 0)
+        
         MainFrame.Size = UDim2.new(0, PANEL_W, 0, PANEL_H)
         MainFrame.BackgroundColor3 = Color3.fromRGB(10, 10, 18)
         MainFrame.BackgroundTransparency = 0.05
@@ -1292,9 +1293,8 @@ local function buildGUI()
             else
                 ContentFrame.Visible = true
                 MainFrame.Size = UDim2.new(0, PANEL_W, 0, PANEL_H)
-                MainFrame.Position = (config.panelX and config.panelY)
-                    and UDim2.new(0, config.panelX, 0, config.panelY)
-                    or UDim2.new(0.5, 0, 0.4, 0)
+                -- *** FIX: Beim Wiederherstellen auch wieder in die Mitte ***
+                MainFrame.Position = UDim2.new(0.5, 0, 0.4, 0)
                 toggleMinBtn.Text = "−"
             end
         end
@@ -1314,9 +1314,6 @@ local function buildGUI()
             local delta = input.Position - dragStart
             local newX = startPos.X.Offset + delta.X
             local newY = startPos.Y.Offset + delta.Y
-            config.panelX = newX
-            config.panelY = newY
-            saveConfig()
             MainFrame.Position = UDim2.new(startPos.X.Scale, newX, startPos.Y.Scale, newY)
         end
         
@@ -1349,6 +1346,7 @@ local function buildGUI()
         end)
         
         refreshMainGUI()
+        print("[KrimoHub] GUI erstellt (in der Mitte)!")
     end)
 end
 
@@ -1369,7 +1367,7 @@ end
 local success, err = pcall(startAll)
 
 if success then
-    print("[KrimoHub V4] ✅ Erfolgreich gestartet!")
+    print("[KrimoHub V4] ✅ Erfolgreich gestartet! GUI ist in der Mitte.")
 else
     print("[KrimoHub V4] ❌ Fehler: " .. tostring(err))
     print("[KrimoHub V4] Versuche es in 3 Sekunden nochmal...")
